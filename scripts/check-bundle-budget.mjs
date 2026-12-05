@@ -17,8 +17,8 @@ const BUDGETS = [
     label: 'app-core (index-*.js, > 40 KB)',
     test: (name, kb) =>
       /^index-[A-Za-z0-9_-]+\.js$/.test(name) && !name.startsWith('index.es') && kb > 40,
-    // 313 KB after service catalog/checkout wiring (CI 2026-08-21)
-    maxKb: 340,
+    // 343 KB after landing SEO + storefront shell (CI 2026-11-11)
+    maxKb: 348,
   },
   {
     label: 'entry-script (index-*.js, <= 40 KB)',
