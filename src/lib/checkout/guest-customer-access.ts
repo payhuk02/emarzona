@@ -7,7 +7,7 @@ import { logger } from '@/lib/logger';
 
 export type GuestCustomerAccessResult = {
   success: boolean;
-  actionLink?: string;
+  emailSent?: boolean;
   redirectPath?: string;
   error?: string;
   code?: string;
@@ -41,10 +41,10 @@ export async function requestGuestCustomerAccess(
     }
 
     const payload = data as GuestCustomerAccessResult | null;
-    if (!payload?.success || !payload.actionLink) {
+    if (!payload?.success || !payload.emailSent) {
       return {
         success: false,
-        error: payload?.error || 'Impossible de générer votre accès',
+        error: payload?.error || 'Impossible d’envoyer le lien de connexion',
         code: payload?.code,
       };
     }

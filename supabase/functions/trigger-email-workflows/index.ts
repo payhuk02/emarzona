@@ -2,7 +2,7 @@
  * Déclenche les workflows email actifs pour un événement métier (order.paid, etc.)
  */
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
-import { createClient } from '@supabase/supabase-js';
+import { createClient } from 'npm:@supabase/supabase-js@2.58.0';
 import { getProjectRefFromSupabaseUrl, isServiceRoleJwt } from '../_shared/edge-auth-utils.ts';
 import {
   triggerEmailWorkflowsForEvent,

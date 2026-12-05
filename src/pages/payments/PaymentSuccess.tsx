@@ -10,14 +10,13 @@ import {
 } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { CheckCircle, Download, ShoppingBag, ArrowRight, Loader2, LogIn } from 'lucide-react';
+import { CheckCircle, Download, ShoppingBag, ArrowRight, Loader2 } from 'lucide-react';
 import { OneClickUpsell } from '@/components/upsell/OneClickUpsell';
 import { supabase } from '@/integrations/supabase/client';
 import { verifyTransactionStatus } from '@/lib/payment-service';
 import { logger } from '@/lib/logger';
 import { resolveCourseLearnUrl } from '@/lib/courses/course-learn-redirect';
 import { useAuth } from '@/contexts/AuthContext';
-import { safeRedirect } from '@/lib/url-validator';
 import { requestGuestCustomerAccess } from '@/lib/checkout/guest-customer-access';
 import { readRememberedCheckoutToken } from '@/lib/checkout/checkout-access';
 import { resolveCustomerPortalPath } from '@/lib/checkout/guest-payment-return';
@@ -25,7 +24,7 @@ import { detectSubdomain } from '@/lib/subdomain-detector';
 import { softNavigateTo } from '@/lib/navigation/soft-navigate';
 
 type ConfirmationState = 'loading' | 'confirmed' | 'pending' | 'failed';
-type GuestAccessState = 'idle' | 'loading' | 'redirecting' | 'failed';
+type GuestAccessState = 'idle' | 'loading' | 'sent' | 'failed';
 
 function mapUrlProviderToPaymentProvider(
   provider: string | null
@@ -375,12 +374,9 @@ const PaymentSuccess = () => {
       checkoutToken
     );
 
-    if (result.success && result.actionLink) {
-      setGuestAccessState('redirecting');
-      safeRedirect(result.actionLink, () => {
-        setGuestAccessState('failed');
-        setGuestAccessError('Impossible d’ouvrir votre espace client.');
-      });
+    if (result.success && result.emailSent) {
+      setGuestAccessState('sent');
+      setGuestAccessError(null);
     } else {
       setGuestAccessState('failed');
       setGuestAccessError(
@@ -401,8 +397,8 @@ const PaymentSuccess = () => {
 
   const description =
     confirmationState === 'confirmed'
-      ? isGuestReturn && !user && guestAccessState === 'redirecting'
-        ? 'Connexion à votre espace client en cours…'
+      ? isGuestReturn && !user && guestAccessState === 'sent'
+        ? `Un lien de connexion a été envoyé à ${guestEmail}. Ouvrez-le depuis votre boîte mail.`
         : 'Merci pour votre achat ! Votre paiement a été confirmé.'
       : confirmationState === 'pending'
         ? 'Votre banque ou PSP finalise encore le paiement. Consultez vos commandes dans quelques instants.'
@@ -438,12 +434,12 @@ const PaymentSuccess = () => {
           {confirmationState === 'confirmed' &&
             isGuestReturn &&
             !user &&
-            guestAccessState !== 'redirecting' && (
+            guestAccessState !== 'sent' && (
               <div className="bg-white dark:bg-gray-800 p-6 rounded-lg border shadow-sm text-left max-w-md mx-auto w-full">
                 <h3 className="text-lg font-semibold mb-2">Créez votre mot de passe</h3>
                 <p className="text-sm text-muted-foreground mb-4">
-                  Pour accéder à vos achats plus tard, veuillez définir un mot de passe pour le
-                  compte associé à <strong>{guestEmail}</strong>.
+                  Définissez un mot de passe pour <strong>{guestEmail}</strong>. Le lien de
+                  connexion sera envoyé uniquement à cette adresse, jamais affiché ici.
                 </p>
                 <form onSubmit={handleCreateGuestAccount} className="space-y-4">
                   <div>
@@ -470,7 +466,7 @@ const PaymentSuccess = () => {
                     {guestAccessState === 'loading' && (
                       <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                     )}
-                    Créer mon compte et accéder
+                    Créer mon compte
                   </Button>
                 </form>
               </div>

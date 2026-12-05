@@ -26,6 +26,44 @@ function parseMetadata(metadata: unknown): Record<string, unknown> {
 }
 
 const PAID_STATUSES = new Set(['paid', 'completed']);
+const DEFAULT_SITE_URL = 'https://www.emarzona.com';
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+async function emailMagicLink(
+  supabaseAdmin: ReturnType<typeof createClient>,
+  options: { email: string; actionLink: string; redirectPath: string }
+): Promise<{ ok: boolean; error?: string }> {
+  const safeLink = escapeHtml(options.actionLink);
+  const headers: Record<string, string> = {};
+  const internalSecret = Deno.env.get('EDGE_INTERNAL_SECRET')?.trim();
+  if (internalSecret) headers['x-internal-secret'] = internalSecret;
+
+  const { data, error } = await supabaseAdmin.functions.invoke('send-email', {
+    body: {
+      to: options.email,
+      subject: 'Accédez à votre espace Emarzona',
+      html: `<p>Votre compte est prêt.</p><p><a href="${safeLink}">Ouvrir mon espace client</a></p><p>Si le bouton ne fonctionne pas, copiez ce lien dans votre navigateur :<br>${safeLink}</p><p>Ce lien est personnel. Il mène vers ${escapeHtml(options.redirectPath)}.</p>`,
+    },
+    headers,
+  });
+
+  if (error) {
+    console.error('guest access email failed');
+    return { ok: false, error: error.message };
+  }
+  const result = data as { success?: boolean; error?: string } | null;
+  if (result?.success === false || result?.error) {
+    return { ok: false, error: result.error || 'send-email failed' };
+  }
+  return { ok: true };
+}
 
 /**
  * Lie l'utilisateur auth aux artefacts d'achat (licences, customer, enrollments).
@@ -118,7 +156,7 @@ serve(async (req: Request) => {
 
     const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
     const supabaseServiceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
-    const siteUrl = Deno.env.get('SITE_URL') || defaultAllowedOrigin;
+    const siteUrl = Deno.env.get('SITE_URL') || DEFAULT_SITE_URL;
 
     const supabaseAdmin = createClient(supabaseUrl, supabaseServiceKey, {
       auth: { autoRefreshToken: false, persistSession: false },
@@ -315,10 +353,26 @@ serve(async (req: Request) => {
       );
     }
 
+    const mailed = await emailMagicLink(supabaseAdmin, {
+      email: normalizedEmail,
+      actionLink: linkData.properties.action_link,
+      redirectPath,
+    });
+    if (!mailed.ok) {
+      return new Response(
+        JSON.stringify({
+          success: false,
+          error: 'Compte créé, mais l’e-mail de connexion n’a pas pu être envoyé.',
+          code: 'EMAIL_FAILED',
+        }),
+        { status: 502, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
     return new Response(
       JSON.stringify({
         success: true,
-        actionLink: linkData.properties.action_link,
+        emailSent: true,
         redirectPath,
       }),
       { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
