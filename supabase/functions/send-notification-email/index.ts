@@ -70,7 +70,7 @@ serve(async req => {
     }
 
     const projectRef = getProjectRefFromSupabaseUrl(supabaseUrl);
-    if (!isInternalCall && token && isServiceRoleJwt(token, projectRef)) {
+    if (!isInternalCall && token && (await isServiceRoleJwt(token, projectRef))) {
       isInternalCall = true;
     }
 

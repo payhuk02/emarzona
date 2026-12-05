@@ -22,6 +22,22 @@ try {
 }
 
 try {
+  scopeGraphqlQuery('{ __typename __schema { types { name } } }', STORE, ['read_catalog']);
+  console.error('FAIL: introspection bypass via __typename should be blocked');
+  process.exit(1);
+} catch (e) {
+  if (!(e instanceof TenantGuardError)) throw e;
+}
+
+try {
+  scopeGraphqlQuery('{ profilesCollection { edges { node { id } } } }', STORE, ['read_catalog']);
+  console.error('FAIL: unknown collection should be blocked');
+  process.exit(1);
+} catch (e) {
+  if (!(e instanceof TenantGuardError)) throw e;
+}
+
+try {
   scopeGraphqlQuery('{ ordersCollection { edges { node { id } } } }', STORE, ['read_catalog']);
   console.error('FAIL: orders should require read_orders');
   process.exit(1);

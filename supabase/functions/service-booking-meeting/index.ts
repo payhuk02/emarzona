@@ -301,7 +301,7 @@ serve(async req => {
     }
 
     const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
-    const internalAuth = authorizeEdgeCronOrService(req, {
+    const internalAuth = await authorizeEdgeCronOrService(req, {
       internalSecret: Deno.env.get('EDGE_INTERNAL_SECRET') ?? '',
       serviceRoleKey,
       projectRef: getProjectRefFromSupabaseUrl(Deno.env.get('SUPABASE_URL') ?? ''),

@@ -4,6 +4,7 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createSupabaseAdmin } from '../_shared/supabase-admin.ts';
 import { buildCorsHeaders, jsonResponse } from '../_shared/cors.ts';
+import { constantTimeEquals } from '../_shared/edge-auth-utils.ts';
 import { getFedexConfigSummary, probeFedexOAuth } from '../_shared/fedex-policy.ts';
 
 type ServiceStatus = 'operational' | 'degraded' | 'outage' | 'maintenance';
@@ -239,15 +240,27 @@ serve(async req => {
   }
 
   const supabase = createSupabaseAdmin();
-  const cronSecret = Deno.env.get('CRON_SECRET');
+  const cronHeader = req.headers.get('x-cron-secret')?.trim() ?? '';
+  const bearer = (req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '').trim();
+  const expectedCron = (Deno.env.get('CRON_SECRET') ?? '').trim();
+  const serviceKey = (Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '').trim();
+  const internalSecret = (Deno.env.get('EDGE_INTERNAL_SECRET') ?? '').trim();
+  const internalHeader = req.headers.get('x-internal-secret')?.trim() ?? '';
   const isCron =
-    req.headers.get('x-cron-secret') === cronSecret ||
-    req.headers.get('Authorization')?.replace('Bearer ', '') === cronSecret;
+    (expectedCron.length > 0 &&
+      cronHeader.length > 0 &&
+      constantTimeEquals(cronHeader, expectedCron)) ||
+    (expectedCron.length > 0 && bearer.length > 0 && constantTimeEquals(bearer, expectedCron)) ||
+    (serviceKey.length > 0 && bearer.length > 0 && constantTimeEquals(bearer, serviceKey)) ||
+    (internalSecret.length > 0 &&
+      internalHeader.length > 0 &&
+      constantTimeEquals(internalHeader, internalSecret));
+
+  if (!isCron) {
+    return jsonResponse({ error: 'Unauthorized' }, 401, origin);
+  }
 
   if (req.method === 'POST') {
-    if (!isCron) {
-      return jsonResponse({ error: 'Unauthorized' }, 401, origin);
-    }
     const probes = await Promise.all([
       probeSupabase(),
       probeSite(),

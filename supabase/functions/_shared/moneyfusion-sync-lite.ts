@@ -94,7 +94,10 @@ export async function syncMoneyFusionLite(
       .eq('id', options.transactionIdHint)
       .eq('payment_provider', 'moneyfusion')
       .maybeSingle();
-    if (byHint.data) transaction = byHint.data as Record<string, unknown>;
+    const hintedPaymentId = String(byHint.data?.payment_id ?? '').trim();
+    if (byHint.data && hintedPaymentId === token) {
+      transaction = byHint.data as Record<string, unknown>;
+    }
   }
 
   if (!transaction) {

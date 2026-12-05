@@ -93,7 +93,7 @@ serve(async req => {
     return new Response(null, { headers: corsHeaders });
   }
 
-  const authFailure = requireCronOrInternalAuth(req, corsHeaders);
+  const authFailure = await requireCronOrInternalAuth(req, corsHeaders);
   if (authFailure) return authFailure;
 
   try {
@@ -112,7 +112,10 @@ serve(async req => {
     }
 
     const jobs = parseJobs(url, body);
-    const hoursThreshold = parseInt(url.searchParams.get('hours') || '24', 10);
+    const parsedHours = parseInt(url.searchParams.get('hours') || '24', 10);
+    const hoursThreshold = Number.isFinite(parsedHours)
+      ? Math.min(168, Math.max(1, parsedHours))
+      : 24;
     const results: Record<string, unknown> = {};
 
     for (const job of jobs) {

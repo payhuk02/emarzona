@@ -8,11 +8,19 @@ function normalizeDefaultOrigin(): string {
   return raw.endsWith('/') ? raw.slice(0, -1) : raw;
 }
 
+/** Localhost only outside production, and only for the host itself. */
+export function isLocalDevOrigin(originHeader: string): boolean {
+  if ((Deno.env.get('DENO_ENV') ?? '').toLowerCase() === 'production') return false;
+  try {
+    const host = new URL(originHeader).hostname.toLowerCase();
+    return host === 'localhost' || host === '127.0.0.1';
+  } catch {
+    return false;
+  }
+}
+
 function isAllowedStorefrontOrigin(originHeader: string): boolean {
-  if (
-    originHeader.startsWith('http://localhost:') ||
-    originHeader.startsWith('http://127.0.0.1:')
-  ) {
+  if (isLocalDevOrigin(originHeader)) {
     return true;
   }
 

@@ -1,6 +1,7 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2.58.0';
 import { isDuplicateAuthUserError } from '../_shared/auth-admin-utils.ts';
+import { constantTimeEquals } from '../_shared/edge-auth-utils.ts';
 import { resolveCustomerPortalPath } from '../_shared/guest-customer-magic-link.ts';
 
 import { buildCorsHeaders } from '../_shared/cors.ts';
@@ -35,10 +36,9 @@ async function backfillPurchaseAccess(
     userId: string;
     orderId: string;
     customerId: string | null;
-    email: string;
   }
 ): Promise<void> {
-  const { userId, orderId, customerId, email } = options;
+  const { userId, orderId, customerId } = options;
 
   // Licences digitales de cette commande (ou même email sans user)
   await supabaseAdmin
@@ -46,12 +46,6 @@ async function backfillPurchaseAccess(
     .update({ user_id: userId, updated_at: new Date().toISOString() })
     .eq('order_id', orderId)
     .is('user_id', null);
-
-  await supabaseAdmin
-    .from('digital_licenses')
-    .update({ user_id: userId, order_id: orderId, updated_at: new Date().toISOString() })
-    .is('user_id', null)
-    .ilike('customer_email', email);
 
   if (customerId) {
     await supabaseAdmin
@@ -105,7 +99,7 @@ serve(async (req: Request) => {
   }
 
   try {
-    const { orderId, email, password } = await req.json();
+    const { orderId, email, password, checkoutToken } = await req.json();
 
     if (!orderId || typeof orderId !== 'string' || !email || typeof email !== 'string') {
       return new Response(JSON.stringify({ success: false, error: 'orderId et email requis' }), {
@@ -182,6 +176,27 @@ serve(async (req: Request) => {
       );
     }
 
+    const storedCheckoutToken =
+      typeof orderMeta.checkout_token === 'string' ? orderMeta.checkout_token.trim() : '';
+    const providedCheckoutToken =
+      (typeof checkoutToken === 'string' ? checkoutToken.trim() : '') ||
+      req.headers.get('x-checkout-token')?.trim() ||
+      '';
+    if (
+      !storedCheckoutToken ||
+      !providedCheckoutToken ||
+      !constantTimeEquals(providedCheckoutToken, storedCheckoutToken)
+    ) {
+      return new Response(
+        JSON.stringify({
+          success: false,
+          error: 'Session de paiement invalide',
+          code: 'CHECKOUT_TOKEN_REQUIRED',
+        }),
+        { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
     const { data: orderItems } = await supabaseAdmin
       .from('order_items')
       .select('product_type, product_id, products(slug)')
@@ -255,18 +270,19 @@ serve(async (req: Request) => {
           userId: targetUserId,
           orderId,
           customerId: order.customer_id ?? null,
-          email: normalizedEmail,
         });
       }
 
       return new Response(
         JSON.stringify({
-          success: true,
-          actionLink: linkProbe.properties.action_link,
-          redirectPath,
+          success: false,
           existingUser: true,
+          code: 'ACCOUNT_EXISTS',
+          error:
+            'Un compte existe déjà pour cet e-mail. Connectez-vous avec votre mot de passe.',
+          redirectPath,
         }),
-        { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        { status: 409, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
 
@@ -279,7 +295,6 @@ serve(async (req: Request) => {
       userId: targetUserId,
       orderId,
       customerId: order.customer_id ?? null,
-      email: normalizedEmail,
     });
 
     const { data: linkData, error: linkError } = await supabaseAdmin.auth.admin.generateLink({

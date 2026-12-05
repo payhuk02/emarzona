@@ -14,6 +14,7 @@ import {
   buildAuthRateLimitEndpoint,
 } from '../_shared/rate-limit.ts';
 import {
+  constantTimeEquals,
   getProjectRefFromSupabaseUrl,
   isServiceRoleJwt,
 } from '../_shared/edge-auth-utils.ts';
@@ -23,7 +24,7 @@ import { buildCorsHeaders } from '../_shared/cors.ts';
 async function authorizeRateLimitRequest(req: Request): Promise<boolean> {
   const anonKey = Deno.env.get('SUPABASE_ANON_KEY')?.trim() ?? '';
   const apikey = req.headers.get('apikey')?.trim() ?? '';
-  if (apikey && anonKey && apikey === anonKey) {
+  if (apikey && anonKey && constantTimeEquals(apikey, anonKey)) {
     return true;
   }
 
@@ -37,10 +38,10 @@ async function authorizeRateLimitRequest(req: Request): Promise<boolean> {
   const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
   const projectRef = getProjectRefFromSupabaseUrl(Deno.env.get('SUPABASE_URL') ?? '');
 
-  if (internalSecret && token === internalSecret) return true;
-  if (serviceKey && token === serviceKey) return true;
-  if (isServiceRoleJwt(token, projectRef)) return true;
-  if (anonKey && token === anonKey) return true;
+  if (internalSecret && token && constantTimeEquals(token, internalSecret)) return true;
+  if (serviceKey && token && constantTimeEquals(token, serviceKey)) return true;
+  if (await isServiceRoleJwt(token, projectRef)) return true;
+  if (anonKey && token && constantTimeEquals(token, anonKey)) return true;
 
   try {
     const userClient = createSupabaseUserClient(authHeader);
@@ -67,6 +68,13 @@ serve(async req => {
   let endpoint = 'default';
 
   try {
+    const authorized = await authorizeRateLimitRequest(req);
+    if (!authorized) {
+      return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+        status: 401,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
 
     const supabase = createClient(
       Deno.env.get('SUPABASE_URL') ?? '',
@@ -77,7 +85,6 @@ serve(async req => {
     endpoint = body.endpoint ?? 'default';
     const authAction = typeof body.authAction === 'string' ? body.authAction : undefined;
     const authIdentifier = typeof body.identifier === 'string' ? body.identifier : undefined;
-    const userId = body.userId as string | undefined;
     const ip = getClientIp(req);
 
     let config = RATE_LIMIT_PRESETS[endpoint] || RATE_LIMIT_PRESETS.default;
@@ -86,18 +93,14 @@ serve(async req => {
 
     if (authAction && authIdentifier) {
       config = AUTH_ACTION_PRESETS[authAction] || RATE_LIMIT_PRESETS.auth;
-      rateLimitKey = buildAuthRateLimitEndpoint(authAction, authIdentifier);
+      // IP is part of the bucket so one caller cannot exhaust another person's quota.
+      rateLimitKey = buildAuthRateLimitEndpoint(authAction, `${ip}|${authIdentifier}`);
       scopeByEndpointOnly = true;
     }
 
-    const result = await enforceRateLimit(
-      supabase,
-      ip,
-      rateLimitKey,
-      config,
-      userId,
-      { scopeByEndpointOnly }
-    );
+    const result = await enforceRateLimit(supabase, ip, rateLimitKey, config, undefined, {
+      scopeByEndpointOnly,
+    });
 
     const headers = {
       ...corsHeaders,

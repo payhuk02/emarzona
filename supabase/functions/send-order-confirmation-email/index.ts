@@ -127,7 +127,7 @@ serve(async req => {
       isAuthorized = true;
     }
     const projectRef = getProjectRefFromSupabaseUrl(supabaseUrl);
-    if (!isAuthorized && token && isServiceRoleJwt(token, projectRef)) {
+    if (!isAuthorized && token && (await isServiceRoleJwt(token, projectRef))) {
       isAuthorized = true;
     }
     if (!isAuthorized && token) {

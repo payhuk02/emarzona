@@ -6,17 +6,18 @@ import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2.58.0';
 import { syncMoneyFusionLite } from '../_shared/moneyfusion-sync-lite.ts';
 import { handleMoneyFusionStoreWithdrawalPayout } from '../_shared/handle-moneyfusion-store-withdrawal.ts';
+import {
+  authorizeEdgeCronOrService,
+  constantTimeEquals,
+  getProjectRefFromSupabaseUrl,
+} from '../_shared/edge-auth-utils.ts';
+import { isLocalDevOrigin } from '../_shared/cors.ts';
 
 const SITE_URL = Deno.env.get('SITE_URL') || 'https://www.emarzona.com';
 
 function getCorsOrigin(req: Request): string {
   const origin = req.headers.get('origin');
-  if (
-    origin &&
-    (origin.startsWith('http://localhost:') ||
-      origin.startsWith('http://127.0.0.1:') ||
-      origin.includes('localhost'))
-  ) {
+  if (origin && isLocalDevOrigin(origin)) {
     return origin;
   }
   if (origin) {
@@ -84,18 +85,18 @@ serve(async req => {
 
     if (action === 'verify_payment' || action === 'reconcile_transaction') {
       if (action === 'reconcile_transaction') {
-        const authHeader = req.headers.get('authorization') ?? '';
         const cronSecret = req.headers.get('x-cron-secret')?.trim() ?? '';
-        const internalSecret = req.headers.get('x-internal-secret')?.trim() ?? '';
         const expectedCron = (Deno.env.get('CRON_SECRET') || '').trim();
-        const expectedInternal = (Deno.env.get('EDGE_INTERNAL_SECRET') || '').trim();
-        const serviceKeyHeader = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
-        const bearer = authHeader.replace(/^Bearer\s+/i, '').trim();
+        const internalAuth = await authorizeEdgeCronOrService(req, {
+          internalSecret: Deno.env.get('EDGE_INTERNAL_SECRET') ?? '',
+          serviceRoleKey: serviceKey,
+          projectRef: getProjectRefFromSupabaseUrl(supabaseUrl),
+        });
         const allowed =
-          (expectedCron && cronSecret === expectedCron) ||
-          (expectedInternal && internalSecret === expectedInternal) ||
-          (serviceKeyHeader && bearer === serviceKeyHeader) ||
-          authHeader.startsWith('Bearer ');
+          internalAuth.authorized ||
+          (expectedCron.length > 0 &&
+            cronSecret.length > 0 &&
+            constantTimeEquals(cronSecret, expectedCron));
         if (!allowed) {
           return new Response(JSON.stringify({ error: 'Unauthorized' }), {
             status: 401,

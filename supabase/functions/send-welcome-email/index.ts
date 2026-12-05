@@ -39,19 +39,23 @@ async function invokeSendEmail(
   return { ok: true, messageId: result?.messageId };
 }
 
-function authorizeRequest(
+async function authorizeRequest(
   req: Request,
   supabaseServiceKey: string,
   projectRef: string | null
-): boolean {
+): Promise<boolean> {
   const internalSecret = req.headers.get('x-internal-secret');
-  if (EDGE_INTERNAL_SECRET && internalSecret?.trim() === EDGE_INTERNAL_SECRET.trim()) {
+  if (
+    EDGE_INTERNAL_SECRET &&
+    internalSecret?.trim() &&
+    internalSecret.trim() === EDGE_INTERNAL_SECRET.trim()
+  ) {
     return true;
   }
 
   const token = (req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '').trim();
   if (token && token === supabaseServiceKey) return true;
-  if (token && isServiceRoleJwt(token, projectRef)) return true;
+  if (token && (await isServiceRoleJwt(token, projectRef))) return true;
 
   return false;
 }
@@ -80,7 +84,7 @@ serve(async req => {
     }
 
     const projectRef = getProjectRefFromSupabaseUrl(supabaseUrl);
-    if (!authorizeRequest(req, supabaseServiceKey, projectRef)) {
+    if (!(await authorizeRequest(req, supabaseServiceKey, projectRef))) {
       return new Response(JSON.stringify({ error: 'Unauthorized' }), {
         status: 401,
         headers: { 'Content-Type': 'application/json' },

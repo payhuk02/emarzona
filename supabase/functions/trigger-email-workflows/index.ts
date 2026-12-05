@@ -68,7 +68,7 @@ serve(async req => {
     if (
       !authorized &&
       token &&
-      isServiceRoleJwt(token, getProjectRefFromSupabaseUrl(supabaseUrl))
+      (await isServiceRoleJwt(token, getProjectRefFromSupabaseUrl(supabaseUrl)))
     ) {
       authorized = true;
     }

@@ -175,12 +175,41 @@ function findMatchingBracket(source: string, openIndex: number): number {
   return -1;
 }
 
-export function assertQueryAllowed(query: string, scopes: string[]): void {
-  const normalized = query.replace(/\s+/g, ' ').trim();
+function stripGraphqlLiterals(query: string): string {
+  return query
+    .replace(/"""[\s\S]*?"""/g, ' ')
+    .replace(/"(?:\\.|[^"\\])*"/g, '""')
+    .replace(/#[^\n]*/g, ' ');
+}
 
-  if (/\b__schema\b/i.test(normalized) && !/\b__typename\b/i.test(normalized)) {
+function collectionFromMutation(token: string): string | null {
+  const match = token.match(/^(?:insertInto|update|deleteFrom)([A-Z][A-Za-z0-9]*Collection)$/);
+  if (!match?.[1]) return null;
+  return match[1].charAt(0).toLowerCase() + match[1].slice(1);
+}
+
+/** Refuse introspection, node(), and any collection outside the tenant allow-list. */
+export function assertAllowlistedCollections(query: string): void {
+  const stripped = stripGraphqlLiterals(query);
+  if (/\b__schema\b/i.test(stripped) || /\b__type\b/i.test(stripped)) {
     throw new TenantGuardError('Schema introspection is disabled on the headless API', 403);
   }
+  if (/\bnode\s*\(/i.test(stripped)) {
+    throw new TenantGuardError('Global node lookup is disabled on the headless API', 403);
+  }
+
+  const tokens = stripped.match(/\b[A-Za-z_][A-Za-z0-9_]*Collection\b/g) ?? [];
+  for (const token of tokens) {
+    if (TENANT_COLLECTIONS[token]) continue;
+    const fromMutation = collectionFromMutation(token);
+    if (fromMutation && TENANT_COLLECTIONS[fromMutation]) continue;
+    throw new TenantGuardError(`Collection not available on the headless API: ${token}`, 403);
+  }
+}
+
+export function assertQueryAllowed(query: string, scopes: string[]): void {
+  const normalized = query.replace(/\s+/g, ' ').trim();
+  assertAllowlistedCollections(normalized);
 
   const isMutation = normalized.toLowerCase().startsWith('mutation');
   if (isMutation && !scopes.includes('write_orders') && !scopes.includes('write_catalog')) {

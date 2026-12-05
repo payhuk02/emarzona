@@ -213,7 +213,7 @@ serve(async req => {
       isPrivilegedCaller = true;
     }
     const projectRef = getProjectRefFromSupabaseUrl(supabaseUrl);
-    if (!isPrivilegedCaller && token && isServiceRoleJwt(token, projectRef)) {
+    if (!isPrivilegedCaller && token && (await isServiceRoleJwt(token, projectRef))) {
       isPrivilegedCaller = true;
     }
     if (!isPrivilegedCaller && token) {

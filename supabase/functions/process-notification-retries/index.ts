@@ -132,7 +132,7 @@ serve(async req => {
     return new Response('ok', { headers: corsHeaders });
   }
 
-  const authFailure = requireCronOrInternalAuth(req, corsHeaders);
+  const authFailure = await requireCronOrInternalAuth(req, corsHeaders);
   if (authFailure) return authFailure;
 
   try {

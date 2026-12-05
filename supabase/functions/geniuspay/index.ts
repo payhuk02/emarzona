@@ -8,6 +8,7 @@ import {
   sanitizeGeniusPayRequestLog,
 } from '../_shared/payment-log-sanitize.ts';
 import { authorizeCheckoutOrder } from '../_shared/order-checkout-auth.ts';
+import { isLocalDevOrigin } from '../_shared/cors.ts';
 import { enforceRateLimit, getClientIp, RATE_LIMIT_PRESETS } from '../_shared/rate-limit.ts';
 import {
   isAuthorizedPlanCheckoutAmountWithFee,
@@ -845,14 +846,8 @@ function getCorsOrigin(req: Request): string {
     .filter(Boolean);
 
   // Autoriser localhost pour le développement
-  if (
-    origin &&
-    (origin.startsWith('http://localhost:') ||
-      origin.startsWith('http://127.0.0.1:') ||
-      origin.includes('localhost') ||
-      origin.includes('127.0.0.1'))
-  ) {
-    return origin; // Autoriser l'origine exacte pour localhost
+  if (origin && isLocalDevOrigin(origin)) {
+    return origin;
   }
 
   // Autoriser le domaine principal et ses sous-domaines

@@ -65,7 +65,7 @@ serve(async req => {
     if (
       !isPrivilegedCaller &&
       token &&
-      isServiceRoleJwt(token, getProjectRefFromSupabaseUrl(supabaseUrl))
+      (await isServiceRoleJwt(token, getProjectRefFromSupabaseUrl(supabaseUrl)))
     ) {
       isPrivilegedCaller = true;
     }

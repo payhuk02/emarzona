@@ -6,16 +6,20 @@ import {
   sanitizeGraphqlResponse,
   TenantGuardError,
 } from '../_shared/graphql-tenant-guard.ts';
+import { resolveCorsOrigin } from '../_shared/cors.ts';
 
 // ============================================================================
 // Headless GraphQL Gateway — isolation tenant par filtrage store_id (sans JWT legacy)
 // ============================================================================
 
-const CORS_HEADERS = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'Authorization, Content-Type, X-Api-Version',
-  'Access-Control-Allow-Methods': 'POST, OPTIONS',
-};
+function corsHeaders(req: Request): Record<string, string> {
+  return {
+    'Access-Control-Allow-Origin': resolveCorsOrigin(req.headers.get('origin')),
+    Vary: 'Origin',
+    'Access-Control-Allow-Headers': 'Authorization, Content-Type, X-Api-Version',
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+  };
+}
 
 const API_VERSION = '2026-06-28-gateway-scoped';
 
@@ -45,26 +49,26 @@ function resolveServiceRoleKey(): string {
   throw new Error('Missing SUPABASE_SERVICE_ROLE_KEY for upstream GraphQL');
 }
 
-function jsonError(status: number, body: Record<string, unknown>): Response {
+function jsonError(req: Request, status: number, body: Record<string, unknown>): Response {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' },
+    headers: { ...corsHeaders(req), 'Content-Type': 'application/json' },
   });
 }
 
 serve(async req => {
   if (req.method === 'OPTIONS') {
-    return new Response('ok', { headers: CORS_HEADERS });
+    return new Response('ok', { headers: corsHeaders(req) });
   }
 
   if (req.method !== 'POST') {
-    return jsonError(405, { error: 'Method not allowed. Use POST for GraphQL queries.' });
+    return jsonError(req, 405, { error: 'Method not allowed. Use POST for GraphQL queries.' });
   }
 
   try {
     const authHeader = req.headers.get('Authorization');
     if (!authHeader || !authHeader.startsWith('Bearer sk_')) {
-      return jsonError(401, {
+      return jsonError(req, 401, {
         error: 'Unauthorized',
         message: 'Missing or invalid API Key. Expected format: "Authorization: Bearer sk_live_..."',
       });
@@ -82,11 +86,11 @@ serve(async req => {
 
     if (rpcError) {
       console.error('RPC Error:', rpcError.message);
-      return jsonError(500, { error: 'Internal authentication error' });
+      return jsonError(req, 500, { error: 'Internal authentication error' });
     }
 
     if (!keyData?.is_valid) {
-      return jsonError(401, {
+      return jsonError(req, 401, {
         error: 'Unauthorized',
         message: keyData?.error || 'Invalid or expired API key',
       });
@@ -100,11 +104,11 @@ serve(async req => {
     try {
       parsedBody = JSON.parse(rawBody);
     } catch {
-      return jsonError(400, { error: 'Invalid JSON body' });
+      return jsonError(req, 400, { error: 'Invalid JSON body' });
     }
 
     if (!parsedBody.query) {
-      return jsonError(400, { error: 'Missing "query" field in GraphQL request' });
+      return jsonError(req, 400, { error: 'Missing "query" field in GraphQL request' });
     }
 
     // Isolation tenant : injection filtres store_id + validation scopes
@@ -131,7 +135,7 @@ serve(async req => {
     return new Response(responseBody, {
       status: graphqlResponse.status,
       headers: {
-        ...CORS_HEADERS,
+        ...corsHeaders(req),
         'Content-Type': 'application/json',
         'X-Emarzona-Store-Id': storeId,
         'X-Emarzona-Api-Version': API_VERSION,
@@ -140,10 +144,10 @@ serve(async req => {
     });
   } catch (error) {
     if (error instanceof TenantGuardError) {
-      return jsonError(error.status, { error: 'Forbidden', message: error.message });
+      return jsonError(req, error.status, { error: 'Forbidden', message: error.message });
     }
     const message = error instanceof Error ? error.message : 'Unknown error';
     console.error('Headless Gateway Error:', message);
-    return jsonError(500, { error: 'Internal Gateway Error', detail: message });
+    return jsonError(req, 500, { error: 'Internal Gateway Error', detail: message });
   }
 });

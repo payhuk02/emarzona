@@ -16,7 +16,8 @@ export type GuestCustomerAccessResult = {
 export async function requestGuestCustomerAccess(
   orderId: string,
   email: string,
-  password?: string
+  password?: string,
+  checkoutToken?: string
 ): Promise<GuestCustomerAccessResult> {
   const trimmedEmail = email.trim();
   if (!orderId || !trimmedEmail) {
@@ -25,7 +26,13 @@ export async function requestGuestCustomerAccess(
 
   try {
     const { data, error } = await supabase.functions.invoke('guest-customer-access', {
-      body: { orderId, email: trimmedEmail, password },
+      body: {
+        orderId,
+        email: trimmedEmail,
+        password,
+        checkoutToken,
+      },
+      headers: checkoutToken ? { 'x-checkout-token': checkoutToken } : undefined,
     });
 
     if (error) {

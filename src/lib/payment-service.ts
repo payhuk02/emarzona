@@ -12,7 +12,11 @@ import { buildPspFallbackUserMessage } from './payments/psp-fallback-messages';
 import type { PaymentProviderCode } from '@/types/store-payment-connection';
 import { toast } from '@/hooks/use-toast';
 import { checkRateLimit } from './rate-limiter';
-import { extractCheckoutToken, withCheckoutTokenMetadata } from './checkout/checkout-access';
+import {
+  extractCheckoutToken,
+  rememberCheckoutToken,
+  withCheckoutTokenMetadata,
+} from './checkout/checkout-access';
 import {
   buildPaymentCancelReturnUrl,
   buildPaymentSuccessReturnUrl,
@@ -89,6 +93,10 @@ async function resolvePaymentContext(options: PaymentOptions): Promise<PaymentOp
       .eq('id', options.orderId)
       .maybeSingle();
     checkoutToken = extractCheckoutToken(order?.metadata);
+  }
+
+  if (options.orderId && checkoutToken) {
+    rememberCheckoutToken(options.orderId, checkoutToken);
   }
 
   return {

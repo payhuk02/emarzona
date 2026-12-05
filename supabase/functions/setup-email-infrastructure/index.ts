@@ -5,6 +5,7 @@
  */
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2.58.0';
+import { constantTimeEquals, isServiceRoleJwt } from '../_shared/edge-auth-utils.ts';
 
 const PROJECT_REF = 'hbdnzajbyjakdhuavrvb';
 const RESEND_EVENTS = [
@@ -21,23 +22,6 @@ function json(status: number, body: Record<string, unknown>) {
     status,
     headers: { 'Content-Type': 'application/json' },
   });
-}
-
-function isServiceRoleJwt(token: string, projectRef: string): boolean {
-  try {
-    const parts = token.split('.');
-    if (parts.length !== 3) return false;
-    const payload = JSON.parse(atob(parts[1].replace(/-/g, '+').replace(/_/g, '/'))) as {
-      role?: string;
-      ref?: string;
-      iss?: string;
-    };
-    if (payload.role !== 'service_role') return false;
-    if (payload.ref === projectRef) return true;
-    return (payload.iss ?? '').includes(projectRef);
-  } catch {
-    return false;
-  }
 }
 
 async function setupCronJobs(
@@ -185,9 +169,11 @@ serve(async req => {
     const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
 
     const authorized =
-      (internalSecret && headerInternal?.trim() === internalSecret.trim()) ||
-      (serviceKey && token === serviceKey) ||
-      isServiceRoleJwt(token, PROJECT_REF);
+      (internalSecret &&
+        headerInternal?.trim() &&
+        constantTimeEquals(headerInternal.trim(), internalSecret.trim())) ||
+      (serviceKey && token && constantTimeEquals(token, serviceKey)) ||
+      (token && (await isServiceRoleJwt(token, PROJECT_REF)));
 
     if (!authorized) {
       return json(401, { error: 'Unauthorized — service role or x-internal-secret required' });

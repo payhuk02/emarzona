@@ -19,6 +19,7 @@ import { resolveCourseLearnUrl } from '@/lib/courses/course-learn-redirect';
 import { useAuth } from '@/contexts/AuthContext';
 import { safeRedirect } from '@/lib/url-validator';
 import { requestGuestCustomerAccess } from '@/lib/checkout/guest-customer-access';
+import { readRememberedCheckoutToken } from '@/lib/checkout/checkout-access';
 import { resolveCustomerPortalPath } from '@/lib/checkout/guest-payment-return';
 import { detectSubdomain } from '@/lib/subdomain-detector';
 import { softNavigateTo } from '@/lib/navigation/soft-navigate';
@@ -355,10 +356,24 @@ const PaymentSuccess = () => {
       return;
     }
 
+    const checkoutToken = readRememberedCheckoutToken(orderId);
+    if (!checkoutToken) {
+      setGuestAccessState('failed');
+      setGuestAccessError(
+        'Ouvrez cette page dans le navigateur qui a lancé le paiement pour créer le compte.'
+      );
+      return;
+    }
+
     setGuestAccessState('loading');
     setGuestAccessError(null);
 
-    const result = await requestGuestCustomerAccess(orderId, guestEmail, guestPassword);
+    const result = await requestGuestCustomerAccess(
+      orderId,
+      guestEmail,
+      guestPassword,
+      checkoutToken
+    );
 
     if (result.success && result.actionLink) {
       setGuestAccessState('redirecting');
