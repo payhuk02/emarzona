@@ -9,6 +9,7 @@
 import React, { useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
+import { useQueryClient } from '@tanstack/react-query';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
@@ -247,6 +248,7 @@ export const CreateDigitalProductWizard = ({
 
   // Use props or fallback to hook store
   const storeId = propsStoreId || store?.id;
+  const queryClient = useQueryClient();
   const invalidateCatalog = useCatalogCacheInvalidation();
 
   // Server validation hook
@@ -872,7 +874,7 @@ export const CreateDigitalProductWizard = ({
 
         // Enrichissement digital_products (champs hors transaction RPC)
         if (rpcResult.digital_product_id) {
-          await supabase
+          const { error: enrichError } = await supabase
             .from('digital_products')
             .update({
               license_key_format: formData.license_key_format || 'XXXX-XXXX-XXXX-XXXX',
@@ -900,6 +902,15 @@ export const CreateDigitalProductWizard = ({
               minimum_requirements: formData.minimum_requirements || null,
             })
             .eq('id', rpcResult.digital_product_id);
+
+          if (enrichError) {
+            logger.error('Erreur enrichissement digital_products post-RPC', {
+              error: enrichError.message,
+              code: enrichError.code,
+              digitalProductId: rpcResult.digital_product_id,
+              productId: product.id,
+            });
+          }
         }
 
         // 5. Create affiliate settings if enabled
@@ -995,12 +1006,27 @@ export const CreateDigitalProductWizard = ({
    * Handle save draft
    */
   const handleSaveDraft = useCallback(async () => {
+    const trimmedName = (formData.name || '').trim();
+    if (trimmedName.length < 2) {
+      setCurrentStep(1);
+      toast({
+        title: t('wizard.errors.title', 'Erreur'),
+        description:
+          'Veuillez saisir un nom de produit (au moins 2 caractères) avant de sauvegarder un brouillon',
+        variant: 'destructive',
+      });
+      return;
+    }
+
     setIsSubmitting(true);
 
     try {
       const product = await saveProduct(true);
 
       logger.info('Brouillon sauvegardé', { productId: product.id });
+
+      queryClient.invalidateQueries({ queryKey: ['digitalProducts'] });
+      queryClient.invalidateQueries({ queryKey: ['products'] });
 
       toast({
         title: '✅ Brouillon sauvegardé',
@@ -1024,7 +1050,7 @@ export const CreateDigitalProductWizard = ({
     } finally {
       setIsSubmitting(false);
     }
-  }, [saveProduct, toast, onSuccess, navigate]);
+  }, [formData.name, saveProduct, queryClient, toast, t, onSuccess, navigate]);
 
   /**
    * Handle submit (publish)
@@ -1075,6 +1101,7 @@ export const CreateDigitalProductWizard = ({
       });
 
       invalidateCatalog();
+      queryClient.invalidateQueries({ queryKey: ['digitalProducts'] });
 
       setSponsorPrompt({
         open: true,
@@ -1100,6 +1127,7 @@ export const CreateDigitalProductWizard = ({
     toast,
     t,
     invalidateCatalog,
+    queryClient,
   ]);
 
   /**

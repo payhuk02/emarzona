@@ -94,8 +94,14 @@ export const DigitalFilesUploader = ({ formData, updateFormData }: DigitalFilesU
 
   const removeFile = (index: number) => {
     const newFiles = [...(formData.downloadable_files || [])];
-    newFiles.splice(index, 1);
-    updateFormData({ downloadable_files: newFiles });
+    const [removed] = newFiles.splice(index, 1);
+    const nextMainUrl = newFiles.find(f => f.is_main && f.url?.trim())?.url?.trim() || '';
+    updateFormData({
+      downloadable_files: newFiles,
+      ...(removed?.is_main || removed?.url === formData.main_file_url
+        ? { main_file_url: nextMainUrl }
+        : {}),
+    });
   };
 
   const updateFileLabel = (index: number, label: string) => {
@@ -105,9 +111,20 @@ export const DigitalFilesUploader = ({ formData, updateFormData }: DigitalFilesU
   };
 
   const updateFileUrl = (index: number, url: string) => {
+    const trimmed = url.trim();
     const newFiles = [...(formData.downloadable_files || [])];
-    newFiles[index] = { ...newFiles[index], url: url.trim() };
-    updateFormData({ downloadable_files: newFiles });
+    const prevFile = newFiles[index];
+    newFiles[index] = { ...prevFile, url: trimmed };
+    const firstMain = newFiles.find(f => f.is_main);
+    const shouldSyncMain =
+      prevFile?.is_main &&
+      (!formData.main_file_url ||
+        prevFile.url === formData.main_file_url ||
+        firstMain === newFiles[index]);
+    updateFormData({
+      downloadable_files: newFiles,
+      ...(shouldSyncMain ? { main_file_url: trimmed } : {}),
+    });
   };
 
   const mainFiles = (formData.downloadable_files || []).filter(f => f.is_main);

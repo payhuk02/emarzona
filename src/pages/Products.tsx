@@ -324,7 +324,8 @@ const Products = () => {
     async (action: string, productIds: string[]) => {
       try {
         logger.info('Action en lot sur produits', { action, count: productIds.length, productIds });
-        const updates = action === 'activate' ? { is_active: true } : { is_active: false };
+        const updates =
+          action === 'activate' ? { is_active: true, is_draft: false } : { is_active: false };
         await Promise.all(productIds.map(id => updateProduct(id, updates)));
         setSelectedProducts([]);
         await refetch();
@@ -366,7 +367,10 @@ const Products = () => {
             oldStatus: product.is_active,
             newStatus,
           });
-          await updateProduct(productId, { is_active: newStatus });
+          await updateProduct(
+            productId,
+            newStatus ? { is_active: true, is_draft: false } : { is_active: false }
+          );
           await refetch();
           logger.info('Statut du produit modifié avec succès', { productId, newStatus });
           toast({

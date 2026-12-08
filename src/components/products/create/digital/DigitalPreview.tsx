@@ -51,18 +51,25 @@ export const DigitalPreview = ({ formData }: DigitalPreviewProps) => {
     );
   };
 
+  const hasValidPrice = formData.pricing_model === 'free' ? true : Number(formData.price) > 0;
+  const hasMainFile =
+    Boolean(formData.main_file_url?.trim()) ||
+    Boolean(formData.downloadable_files?.some(file => file.url?.trim() && file.is_main !== false));
+
   /**
    * Check if ready to publish
    */
   const isReadyToPublish = () => {
-    return formData.name && formData.price >= 0 && formData.main_file_url && formData.category;
+    return (
+      Boolean(formData.name?.trim()) && hasValidPrice && hasMainFile && Boolean(formData.category)
+    );
   };
 
   const readyItems = [
-    { label: 'Nom du produit', ready: !!formData.name },
-    { label: 'Prix défini', ready: formData.price >= 0 },
-    { label: 'Fichier principal', ready: !!formData.main_file_url },
-    { label: 'Catégorie', ready: !!formData.category },
+    { label: 'Nom du produit', ready: Boolean(formData.name?.trim()) },
+    { label: 'Prix défini', ready: hasValidPrice },
+    { label: 'Fichier principal', ready: hasMainFile },
+    { label: 'Catégorie', ready: Boolean(formData.category) },
   ];
 
   const completedCount = readyItems.filter(item => item.ready).length;
@@ -231,10 +238,10 @@ export const DigitalPreview = ({ formData }: DigitalPreviewProps) => {
             <div>
               <p className="font-medium">Fichier principal</p>
               <p className="text-sm text-muted-foreground">
-                {formData.main_file_url ? 'Configuré' : 'Non configuré'}
+                {hasMainFile ? 'Configuré' : 'Non configuré'}
               </p>
             </div>
-            {formData.main_file_url && <CheckCircle2 className="h-5 w-5 text-green-600" />}
+            {hasMainFile && <CheckCircle2 className="h-5 w-5 text-green-600" />}
           </div>
 
           {formData.downloadable_files && formData.downloadable_files.length > 0 && (

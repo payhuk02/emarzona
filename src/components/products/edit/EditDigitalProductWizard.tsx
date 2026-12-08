@@ -75,10 +75,10 @@ import {
   useCatalogCacheInvalidation,
   useProductEditCacheInvalidation,
 } from '@/hooks/useCatalogCacheInvalidation';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 
 const PRODUCT_FIELDS =
-  'id, store_id, name, slug, description, short_description, category, price, promotional_price, currency, pricing_model, image_url, images, meta_title, meta_description, og_image, faqs, licensing_type, license_terms, free_product_id, hide_purchase_count, hide_likes_count, hide_recommendations_count, hide_downloads_count, hide_reviews_count, hide_rating, is_active, whatsapp_number, whatsapp_enabled';
+  'id, store_id, name, slug, description, short_description, category, price, promotional_price, currency, pricing_model, image_url, images, meta_title, meta_description, og_image, faqs, licensing_type, license_terms, free_product_id, hide_purchase_count, hide_likes_count, hide_recommendations_count, hide_downloads_count, hide_reviews_count, hide_rating, is_active, is_draft, whatsapp_number, whatsapp_enabled';
 const DIGITAL_PRODUCT_FIELDS =
   'id, product_id, digital_type, license_type, license_duration_days, max_activations, allow_license_transfer, auto_generate_keys, main_file_url, main_file_version, download_limit, download_expiry_days, require_registration, watermark_enabled, watermark_text, version';
 const DIGITAL_PRODUCT_FILE_FIELDS =
@@ -235,11 +235,7 @@ const convertToFormData = async (
     // License Config
     license_type:
       (digitalProduct?.license_type as
-        | 'single'
-        | 'multi'
-        | 'unlimited'
-        | 'subscription'
-        | 'lifetime') || 'single',
+        'single' | 'multi' | 'unlimited' | 'subscription' | 'lifetime') || 'single',
     license_duration_days: digitalProduct?.license_duration_days || null,
     max_activations: digitalProduct?.max_activations || 1,
     allow_license_transfer: digitalProduct?.allow_license_transfer || false,
@@ -316,7 +312,7 @@ const convertToFormData = async (
 
     // Metadata
     product_type: 'digital' as const,
-    is_active: product.is_active ?? true,
+    is_active: (product.is_active ?? true) && !(product as Record<string, unknown>).is_draft,
   };
 };
 
@@ -329,6 +325,7 @@ export const EditDigitalProductWizard = ({
 }: EditDigitalProductWizardProps) => {
   const { t } = useTranslation();
   const { toast } = useToast();
+  const queryClient = useQueryClient();
   const { user } = useAuth();
   const { store: hookStore, loading: storeLoading } = useStore();
   // Prefer props storeId (product's store) over context — context can be another boutique.
@@ -685,6 +682,7 @@ export const EditDigitalProductWizard = ({
         hide_reviews_count: formData.hide_reviews_count,
         hide_rating: formData.hide_rating,
         is_active: formData.is_active,
+        is_draft: !formData.is_active,
       };
 
       const digitalPayload: Record<string, unknown> = {
@@ -764,6 +762,7 @@ export const EditDigitalProductWizard = ({
       });
 
       invalidateCatalog();
+      queryClient.invalidateQueries({ queryKey: ['digitalProducts'] });
       invalidateProductEdit(productId, 'digital-product-edit');
       hydratedProductIdRef.current = null;
       onSuccess?.();
@@ -779,7 +778,16 @@ export const EditDigitalProductWizard = ({
     } finally {
       setIsSaving(false);
     }
-  }, [formData, productId, storeId, onSuccess, toast, invalidateCatalog, invalidateProductEdit]);
+  }, [
+    formData,
+    productId,
+    storeId,
+    onSuccess,
+    toast,
+    invalidateCatalog,
+    invalidateProductEdit,
+    queryClient,
+  ]);
 
   const handleNext = useCallback(async () => {
     const result = await validateStep(currentStep);
